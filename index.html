@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VN Systems BotChat</title>
+  <style>
+    :root { --primary: #007bff; --bg: #f4f7f6; --text: #333; }
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: var(--bg); margin: 0; display: flex; flex-direction: column; height: 100vh; }
+    
+    #login-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: var(--primary); display: flex; align-items: center; justify-content: center; z-index: 10; }
+    .login-box { background: white; padding: 30px; border-radius: 8px; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2); text-align: center; }
+    .login-box input { padding: 10px; width: 200px; border: 1px solid #ddd; border-radius: 4px; display: block; margin: 15px auto; }
+    .login-box button { background: var(--primary); color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-weight: bold; }
+
+    #chat-container { display: none; flex-direction: column; height: 100vh; }
+    header { background: var(--primary); color: white; padding: 15px; text-align: center; }
+    #messages { list-style-type: none; margin: 0; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+    #messages li { background: white; padding: 10px 15px; border-radius: 18px; max-width: 70%; box-shadow: 0 1px 2px rgba(0,0,0,0.1); align-self: flex-start; }
+    #messages li b { display: block; font-size: 0.8em; color: var(--primary); margin-bottom: 3px; }
+
+    #form { background: white; padding: 15px; display: flex; border-top: 1px solid #ddd; flex-wrap: wrap; }
+    #typing-status { width: 100%; flex-basis: 100%; padding: 0 10px 5px; font-size: 0.8em; color: #777; font-style: italic; height: 20px; }
+    #input { border: 1px solid #ddd; padding: 12px; flex-grow: 1; border-radius: 25px; outline: none; }
+    #form button { background: var(--primary); color: white; border: none; padding: 0 25px; margin-left: 10px; border-radius: 25px; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+  <div id="login-screen">
+    <div class="login-box">
+      <h2>Bem-vindo ao Chat</h2>
+      <input type="text" id="username" placeholder="Seu nome..." autocomplete="off">
+      <button onclick="entrarNoChat()">Entrar</button>
+    </div>
+  </div>
+
+  <div id="chat-container">
+    <header style="background: var(--primary); color: white; padding: 15px; display: flex; justify-content: space-between; align-items: center;">
+      <h2 style="margin:0">VN Systems BotChat</h2>
+      <button onclick="deslogar()" style="background: rgba(255,255,255,0.2); color: white; border: 1px solid white; padding: 5px 10px; border-radius: 20px; cursor: pointer; font-size: 0.8em;">Sair</button>
+      <button onclick="limparChat()" style="background: #dc3545; color: white; border: none; padding: 5px 10px; border-radius: 20px; cursor: pointer; font-size: 0.8em; margin-right: 5px;">Limpar Tudo</button>
+    </header>
+    <ul id="messages"></ul>
+    <form id="form" action="">
+      <div id="typing-status"></div>
+      <input id="input" autocomplete="off" placeholder="Digite sua mensagem..." />
+      <button>Enviar</button>
+    </form>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    var socket = io();
+    socket.emit('request history');
+    var nomeUsuario = "";
+    var timer;
+
+
+    function deslogar() {
+      localStorage.removeItem('chat_nome');
+      nomeUsuario = "";
+      document.getElementById('login-screen').style.display = 'flex';
+      document.getElementById('chat-container').style.display = 'none';
+      window.location.reload(); 
+    }
+
+    window.onload = () => {
+      const nomeSalvo = localStorage.getItem('chat_nome');
+      if (nomeSalvo) {
+        nomeUsuario = nomeSalvo;
+        document.getElementById('login-screen').style.display = 'none';
+        document.getElementById('chat-container').style.display = 'flex';
+      }
+    };
+
+    // 2. Sua função de entrar atualizada para salvar o nome
+    function entrarNoChat() {
+      const inputNome = document.getElementById('username');
+      if (inputNome.value.trim() !== "") {
+        nomeUsuario = inputNome.value;
+        localStorage.setItem('chat_nome', nomeUsuario); // Salva para o F5 não apagar
+        document.getElementById('login-screen').style.display = 'none';
+        document.getElementById('chat-container').style.display = 'flex';
+      }
+    }
+
+    function limparChat() {
+  if (confirm("Deseja apagar TODO o histórico de mensagens?")) {
+    socket.emit('clear history');
+  }
+}
+
+    var form = document.getElementById('form');
+    var input = document.getElementById('input');
+    var messages = document.getElementById('messages');
+    var statusDiv = document.getElementById('typing-status');
+
+    // Avisa o servidor que ESTOU digitando
+    input.addEventListener('input', () => {
+      socket.emit('typing', nomeUsuario);
+    });
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (input.value) {
+        socket.emit('chat message', { nome: nomeUsuario, texto: input.value });
+        input.value = '';
+      }
+    });
+
+    socket.on('chat message', function (data) {
+      var item = document.createElement('li');
+      item.innerHTML = `<b>${data.nome}</b> ${data.texto}`;
+      messages.appendChild(item);
+      messages.scrollTo(0, messages.scrollHeight);
+      statusDiv.textContent = ''; // Limpa o status quando a mensagem chega
+    });
+
+    socket.on('is typing', function (user) {
+      console.log("Recebido sinal de digitando de:", user);
+      statusDiv.textContent = `${user} está digitando...`;
+      
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        statusDiv.textContent = '';
+      }, 2000);
+    });
+
+    socket.on('chat history', function(history) {
+  history.forEach(data => {
+    var item = document.createElement('li');
+    item.innerHTML = `<b>${data.nome}</b> ${data.texto}`;
+    messages.appendChild(item);
+  });
+  messages.scrollTo(0, messages.scrollHeight);
+});
+  </script>
+</body>
+</html>
